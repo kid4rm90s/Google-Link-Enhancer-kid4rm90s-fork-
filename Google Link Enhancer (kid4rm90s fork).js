@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google Link Enhancer (kid4rm90s fork)
 // @namespace    kid4rm90s
-// @version      2026.12.06.002
+// @version      2026.12.06.003
 // @description  Adds some extra WME functionality related to Google place links.
 // @author       MapOMatic, WazeDev group, kid4rm90s
 // @include      /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
@@ -525,7 +525,7 @@ class GoogleLinkEnhancer {
             this.#linkTitles = new WeakMap();
             this.#removeJsonpInterceptor();
             $('#map').off('mouseenter', GoogleLinkEnhancer.#onMapMouseenter);
-            $(window).off('unload', null, this, GoogleLinkEnhancer.#onWindowUnload);
+            $(window).off('unload', GoogleLinkEnhancer.#onWindowUnload);
             // Event listeners were set up in constructor via SDK Events - no longer need manual cleanup
             if (this.#cacheCleanIntervalID) clearInterval(this.#cacheCleanIntervalID);
             this.#cleanAndSaveLinkCache();
@@ -775,7 +775,7 @@ class GoogleLinkEnhancer {
                                             features.push(this.trf.lineString(
                                                 [lineStart.geometry.coordinates, endPoint.geometry.coordinates],
                                                 { styleName: 'lineStyle', style: { strokeWidth: 4, strokeColor: color, strokeDashstyle: '12 12' } },
-                                                { id: `ls_${lineStart.geometry.toString()}_${endPoint.geometry.toString()}` }
+                                                { id: `ls_${venue.id}_${linkVenue.id}` }
                                             ));
                                             drawnLinks.push([venue, linkVenue]);
                                         }
@@ -803,19 +803,19 @@ class GoogleLinkEnhancer {
                     }
                     
                     let strokeColor = null;
-                    let strokeDashStyle = 'solid';
+                    let strokeDashstyle = 'solid';
                     const closedNamePattern = /^(\[|\()?(permanently |temporarily )?closed(\]|\)| -)|( \(|- |\[)(permanently |temporarily )?closed(\)|\])?$/i;
                     
                     if (!this.#DISABLE_CLOSED_PLACES && results.some(res => res.permclosed)) {
                         if (closedNamePattern.test(currentVenue.name)) {
-                            strokeDashStyle = currentVenue.geometry.type === 'Point' ? '2 6' : '2 16';
+                            strokeDashstyle = currentVenue.geometry.type === 'Point' ? '2 6' : '2 16';
                         }
                         strokeColor = '#F00';
                     } else if (results.some(res => this.#isLinkTooFar(res, currentVenue))) {
                         strokeColor = '#0FF';
                     } else if (!this.#DISABLE_CLOSED_PLACES && this.#showTempClosedPOIs && results.some(res => res.tempclosed)) {
                         if (closedNamePattern.test(currentVenue.name)) {
-                            strokeDashStyle = currentVenue.geometry.type === 'Point' ? '2 6' : '2 16';
+                            strokeDashstyle = currentVenue.geometry.type === 'Point' ? '2 6' : '2 16';
                         }
                         strokeColor = '#FD3';
                     } else if (results.some(res => res.notFound)) {
@@ -826,7 +826,7 @@ class GoogleLinkEnhancer {
                         const style = {
                             strokeWidth: currentVenue.geometry.type === 'Point' ? 4 : 12,
                             strokeColor,
-                            strokeDashStyle,
+                            strokeDashstyle,
                             pointRadius: 15
                         };
                         const feature = currentVenue.geometry.type === 'Point'
@@ -870,6 +870,13 @@ class GoogleLinkEnhancer {
         return new Promise(resolve => {
             let link = this.#linkCache.get(placeId);
             if (!link) {
+                if (this.#disableApiUntil) {
+                    if (Date.now() < this.#disableApiUntil) {
+                        resolve({ apiDisabled: true });
+                        return;
+                    }
+                    this.#disableApiUntil = null;
+                }
                 const request = {
                     placeId,
                     fields: ['geometry', 'business_status']
@@ -888,7 +895,7 @@ class GoogleLinkEnhancer {
                     } else if (requestStatus === google.maps.places.PlacesServiceStatus.NOT_FOUND) {
                         link.notFound = true;
                         this.#cacheLink(placeId, link);
-                    } else if (this.#disableApiUntil) {
+                    } else if (this.#disableApiUntil && Date.now() < this.#disableApiUntil) {
                         link.apiDisabled = true;
                     } else {
                         link.error = requestStatus;
@@ -1061,15 +1068,13 @@ class GoogleLinkEnhancer {
      */
     static async #getExistingLinks(sdk) {
         const existingLinks = {};
-        let thisVenue;
-        try { thisVenue = await sdk.Editing.getSelection(); } catch (e) { return {}; }
-        if (thisVenue?.objectType !== 'venue' || !thisVenue?.ids?.length) return {};
-        
-        const thisVenueId = thisVenue.ids[0];
+        let thisVenue = null;
+        try { thisVenue = await sdk.Editing.getSelection(); } catch (e) { thisVenue = null; }
+        const thisVenueId = thisVenue?.objectType === 'venue' && thisVenue?.ids?.length ? thisVenue.ids[0] : null;
         let venues = [];
         try { venues = (await sdk.DataModel.Venues.getAll()) || []; } catch (ex) { return {}; }
         for (const venue of venues) {
-            const isThisVenue = venue.id === thisVenueId;
+            const isThisVenue = thisVenueId !== null && venue.id === thisVenueId;
             const thisPlaceIDs = [];
             for (const provID of (venue.externalProviderIds || [])) {
                 const id = provID;
@@ -1224,7 +1229,7 @@ class GoogleLinkEnhancer {
                     fillColor: '#FF0',
                     strokeOpacity: 0.5
                 }
-            }, { id: `PoiPT_${poiPt.toString()}` });
+            }, { id: `PoiPT_${coord.lng}_${coord.lat}` });
             
             this.#lineFeature = this.trf.lineString(lsLine.geometry.coordinates, {
                 styleName: 'googlePlaceLineStyle',
@@ -1240,7 +1245,7 @@ class GoogleLinkEnhancer {
                     labelOutlineWidth: 4,
                     fontSize: '18'
                 }
-            }, { id: `LsLine_${lsLine.toString()}` });
+            }, { id: `LsLine_${currentVenue.id}_${coord.lng}_${coord.lat}` });
             
             const ptFeature = this.#ptFeature;
             const lineFeature = this.#lineFeature;
@@ -1409,7 +1414,10 @@ class GoogleLinkEnhancer {
      * @private
      */
     #removeJsonpInterceptor() {
-        $('head')[0].appendChild = this.#originalHeadAppendChildMethod;
+        if (this.#originalHeadAppendChildMethod) {
+            $('head')[0].appendChild = this.#originalHeadAppendChildMethod;
+            this.#originalHeadAppendChildMethod = null;
+        }
     }
  
     /**
