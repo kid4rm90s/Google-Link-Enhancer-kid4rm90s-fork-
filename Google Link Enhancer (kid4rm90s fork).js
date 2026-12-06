@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google Link Enhancer (kid4rm90s fork)
 // @namespace    kid4rm90s
-// @version      2026.12.06.001
+// @version      2026.12.06.002
 // @description  Adds some extra WME functionality related to Google place links.
 // @author       MapOMatic, WazeDev group, kid4rm90s
 // @include      /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
@@ -299,6 +299,13 @@ class GoogleLinkEnhancer {
         const STORED_CACHE = localStorage.getItem(GoogleLinkEnhancer.CONFIG.CACHE.NAME);
         try {
             this.#linkCache = STORED_CACHE ? new Map(Object.entries(JSON.parse(this.#lzString.decompressFromUTF16(STORED_CACHE)))) : new Map();
+            // Migrate legacy lowercase `notfound` flag from earlier cache entries
+            for (const link of this.#linkCache.values()) {
+                if (link.notfound) {
+                    link.notFound = true;
+                    delete link.notfound;
+                }
+            }
         } catch (ex) {
             this.#handleError(ex, 'initCache', 'An error occurred while loading the stored cache. A new cache was created.');
             this.#linkCache = new Map();
@@ -879,7 +886,7 @@ class GoogleLinkEnhancer {
                         }
                         this.#cacheLink(placeId, link);
                     } else if (requestStatus === google.maps.places.PlacesServiceStatus.NOT_FOUND) {
-                        link.notfound = true;
+                        link.notFound = true;
                         this.#cacheLink(placeId, link);
                     } else if (this.#disableApiUntil) {
                         link.apiDisabled = true;
@@ -1124,7 +1131,7 @@ class GoogleLinkEnhancer {
         const seq = ++this.#hoverSeq;
         const link = await this.#getLinkInfoAsync(id);
         if (seq !== this.#hoverSeq) return;
-        if (link && !link.notFound) {
+        if (link && !link.notFound && link.loc) {
             const coord = link.loc;
             const poiPt = this.trf.point([coord.lng, coord.lat]);
             
