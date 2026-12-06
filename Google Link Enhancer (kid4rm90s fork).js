@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google Link Enhancer (kid4rm90s fork)
 // @namespace    kid4rm90s
-// @version      2026.11.01.004
+// @version      2026.12.06.001
 // @description  Adds some extra WME functionality related to Google place links.
 // @author       MapOMatic, WazeDev group, kid4rm90s
 // @include      /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
@@ -64,9 +64,9 @@ class GoogleLinkEnhancer {
             RETRY_INTERVAL: 100
         },
         SELECTORS: {
-            EXT_PROV_ELEM: 'wz-list-item.external-provider',
-            EXT_PROV_ELEM_EDIT: 'wz-list-item.external-provider-edit',
-            EXT_PROV_ELEM_CONTENT: 'div.external-provider-content'
+            EXT_PROV_ELEM: 'wz-list-item.external-provider, wz-list-item[class*="externalProvider--"]',
+            EXT_PROV_ELEM_EDIT: 'wz-list-item.external-provider-edit, wz-list-item[class*="externalProviderEdit--"]',
+            EXT_PROV_ELEM_CONTENT: 'div.external-provider-content, div[slot="item-key"]'
         },
         STROKE: {
             POINT_WIDTH: '4',
@@ -1276,7 +1276,7 @@ class GoogleLinkEnhancer {
      * @returns {string|null} Place ID or null
      */
     #providerIdAt($el, venue) {
-        const providerIndex = $el.parent().children().toArray().indexOf($el[0]);
+        const providerIndex = $el.parent().children(GoogleLinkEnhancer.CONFIG.SELECTORS.EXT_PROV_ELEM).toArray().indexOf($el[0]);
         return venue?.externalProviderIds?.[providerIndex] ?? null;
     }
 
